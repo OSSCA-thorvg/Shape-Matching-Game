@@ -612,7 +612,10 @@ async function selectResource(resource: GameResource): Promise<void> {
   }
 }
 function resizeScene(): void {
-  const width = video.videoWidth || 1280; const height = video.videoHeight || 720;
+  // ThorVG draws in the displayed stage coordinate system, not the camera's raw orientation.
+  const rect = stage.getBoundingClientRect();
+  const width = Math.max(1, Math.round(rect.width || 1280));
+  const height = Math.max(1, Math.round(rect.height || 720));
   resizeThorVGScene(width, height);
 }
 async function ensureInputModel(): Promise<void> {
@@ -717,7 +720,23 @@ function faceContour(result: FaceLandmarkerResult): { points: Point[]; visibilit
   return { points, visibility: 1 };
 }function mix(a: Point, b: Point, amount: number): Point { return { x: a.x + (b.x - a.x) * amount, y: a.y + (b.y - a.y) * amount }; }
 function midpoint(a: Point, b: Point): Point { return mix(a, b, .5); }
-function mapPoint(point: NormalizedLandmark): Point { return { x: 1 - point.x, y: point.y }; }
+function mapPoint(point: NormalizedLandmark): Point {
+  // Match the mirrored `object-fit: cover` camera presentation. On portrait phones,
+  // raw camera pixels are cropped to fill the 16:9 stage; applying the same scale
+  // and crop keeps ThorVG anchors on the face/hand instead of stretching them.
+  const stageRect = stage.getBoundingClientRect();
+  const stageWidth = stageRect.width || 1280;
+  const stageHeight = stageRect.height || 720;
+  const sourceWidth = video.videoWidth || 1280;
+  const sourceHeight = video.videoHeight || 720;
+  const scale = Math.max(stageWidth / sourceWidth, stageHeight / sourceHeight);
+  const displayedWidth = sourceWidth * scale;
+  const displayedHeight = sourceHeight * scale;
+  return {
+    x: ((1 - point.x) * displayedWidth - (displayedWidth - stageWidth) * .5) / stageWidth,
+    y: (point.y * displayedHeight - (displayedHeight - stageHeight) * .5) / stageHeight,
+  };
+}
 function centroid(values: Point[]): Point { const total = values.reduce((sum, p) => ({ x: sum.x + p.x, y: sum.y + p.y }), { x: 0, y: 0 }); return { x: total.x / values.length, y: total.y / values.length }; }
 function fallbackContour(): Point[] { return [{ x: .5, y: .18 }, { x: .3, y: .32 }, { x: .18, y: .5 }, { x: .3, y: .76 }, { x: .7, y: .76 }, { x: .82, y: .5 }, { x: .7, y: .32 }]; }
 function eventPoint(event: PointerEvent): Point { const rect = stage.getBoundingClientRect(); return { x: clamp((event.clientX - rect.left) / rect.width), y: clamp((event.clientY - rect.top) / rect.height) }; }
