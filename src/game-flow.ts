@@ -733,8 +733,9 @@ function mapPoint(point: NormalizedLandmark): Point {
   const displayedWidth = sourceWidth * scale;
   const displayedHeight = sourceHeight * scale;
   return {
-    x: ((1 - point.x) * displayedWidth - (displayedWidth - stageWidth) * .5) / stageWidth,
-    y: (point.y * displayedHeight - (displayedHeight - stageHeight) * .5) / stageHeight,
+    // Keep partially cropped landmarks inside the playable camera frame.
+    x: clamp(((1 - point.x) * displayedWidth - (displayedWidth - stageWidth) * .5) / stageWidth),
+    y: clamp((point.y * displayedHeight - (displayedHeight - stageHeight) * .5) / stageHeight),
   };
 }
 function centroid(values: Point[]): Point { const total = values.reduce((sum, p) => ({ x: sum.x + p.x, y: sum.y + p.y }), { x: 0, y: 0 }); return { x: total.x / values.length, y: total.y / values.length }; }
