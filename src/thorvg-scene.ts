@@ -23,7 +23,6 @@ export type ThorVGFrame = {
   showTargetPreview?: boolean;
   previewOpacity?: number;
   previewUrl?: string;
-  successEffect?: boolean;
   transitionProgress?: number;
   morphTarget?: Point[];
   effectPath?: Point[];
@@ -32,6 +31,8 @@ export type ThorVGFrame = {
   selectedSegment?: number;
   pinnedPoints?: number[];
   segmentControls?: Array<SegmentControl | undefined>;
+  failureProgress?: number;
+  auraTheme?: string;
 };
 
 let TVG: TVGModule | undefined;
@@ -43,6 +44,7 @@ const resourcePictures = new Map<string, TVGPicture>();
 let canvasWidth = 1280;
 let canvasHeight = 720;
 let transformationRaf = 0;
+let interactionRaf = 0;
 
 export async function initializeThorVGScene(width = 1280, height = 720): Promise<void> {
   if (canvas) return;
@@ -76,10 +78,21 @@ export function setThorVGCurveMode(mode: 'line' | 'smooth'): void {
 
 export function renderThorVGFrame(frame: ThorVGFrame): void {
   if (transformationRaf) { cancelAnimationFrame(transformationRaf); transformationRaf = 0; }
+  if (interactionRaf) { cancelAnimationFrame(interactionRaf); interactionRaf = 0; }
   renderFrame(frame);
 }
-
-export function playTransformationEffect(frame: ThorVGFrame, duration = 16500): void {
+export function playFailureEffect(frame: ThorVGFrame, duration = 750): void {
+  if (transformationRaf) cancelAnimationFrame(transformationRaf);
+  const startedAt = performance.now();
+  const tick = (now: number): void => {
+    const progress = Math.min(1, (now - startedAt) / duration);
+    renderFrame({ ...frame, failureProgress: progress });
+    if (progress < 1) transformationRaf = requestAnimationFrame(tick);
+    else { transformationRaf = 0; renderFrame({ ...frame, failureProgress: 1 }); }
+  };
+  transformationRaf = requestAnimationFrame(tick);
+}
+export function playTransformationEffect(frame: ThorVGFrame, duration = 5000): void {
   if (transformationRaf) cancelAnimationFrame(transformationRaf);
   const startedAt = performance.now();
   const morphSource = sampleFramePath(frame.candidate, frame.segmentModes, frame.segmentControls, frame.curveMode, 96);
@@ -92,7 +105,7 @@ export function playTransformationEffect(frame: ThorVGFrame, duration = 16500): 
     if (progress < 1) transformationRaf = requestAnimationFrame(tick);
     else {
       transformationRaf = 0;
-      renderFrame({ ...frame, candidate: [], showTargetPreview: true, previewOpacity: 255, successEffect: false });
+      renderFrame({ ...frame, candidate: [], showTargetPreview: true, previewOpacity: 255 });
     }
   };
   transformationRaf = requestAnimationFrame(tick);
@@ -125,19 +138,19 @@ function renderFrame(frame: ThorVGFrame): void {
   if (frame.candidate.length >= 2 && dittoOpacity > 0) {
     const body = makePath(frame.candidate, frame.closed, frame.curveMode, frame.segmentModes, frame.segmentControls);
     if (frame.closed) {
-      if (transition === undefined) body.fill(194, 154, 238, 215);
+      if (transition === undefined) body.fill(dittoBodyGradient(frame.candidate, Math.min(170, dittoOpacity)));
       else body.fill(dittoGlowGradient(frame.candidate, dittoOpacity));
-    }
-    body.opacity(dittoOpacity);
-    body.stroke({ width: 7, color: [255, 138, 220, dittoOpacity], dash: [12, 7] });
+    }    body.opacity(dittoOpacity);
+    body.stroke({ width: 5, color: [35, 24, 48, 220], cap: TVG!.StrokeCap.Round, join: TVG!.StrokeJoin.Round });
     canvas.add(body);
+    if (frame.closed && transition === undefined) addDittoSurface(frame.candidate);
     if (frame.closed) addFace(frame.candidate, dittoOpacity);
     if (transition === undefined) addControlPoints(frame.candidate, frame.pinnedPoints ?? []);
     if (transition === undefined && frame.selectedSegment !== undefined) addSelectedSegment(frame.candidate, frame.selectedSegment, frame.segmentModes, frame.curveMode, frame.segmentControls);
+    if (frame.failureProgress !== undefined) addFailurePulse(frame.candidate, frame.target, frame.failureProgress);
   }
 
-  if (transition !== undefined) addTransformationAura(transition, frame.effectPath ?? frame.candidate, frame.curveMode);
-  if (transition === undefined && frame.successEffect) addSuccessEffect();
+  if (transition !== undefined) addTransformationAura(transition, frame.effectPath ?? frame.candidate, frame.curveMode, frame.auraTheme);
   canvas.update().render();
 }
 export function renderThorVGSilhouette(points: Point[]): void {
@@ -177,20 +190,50 @@ function addControlPoints(points: Point[], pinned: number[]): void {
   points.forEach((point, index) => {
     const x = point.x * canvasWidth;
     const y = point.y * canvasHeight;
-    const outer = new TVG!.Shape();
-    outer.appendCircle(x, y, 11, 11);
-    outer.fill(255, 255, 255, 255);
-    const inner = new TVG!.Shape();
-    inner.appendCircle(x, y, 8, 8);
-    inner.fill(pinned.includes(index) ? 255 : 255, pinned.includes(index) ? 210 : 61, pinned.includes(index) ? 82 : 142, 255);
+    const pinnedPoint = pinned.includes(index);
+    const glowFill = new TVG!.RadialGradient(x, y, 24, x, y, 0);
+    glowFill.addStop(0, pinnedPoint ? [255, 232, 170, 190] : [249, 222, 255, 178])
+      .addStop(.28, pinnedPoint ? [255, 210, 113, 60] : [202, 144, 244, 52])
+      .addStop(1, pinnedPoint ? [255, 210, 113, 0] : [202, 144, 244, 0]);
+    const glow = new TVG!.Shape();
+    glow.appendCircle(x, y, 24, 24);
+    glow.fill(glowFill);
+    const ring = new TVG!.Shape();
+    ring.appendCircle(x, y, 9, 9);
+    ring.stroke({ width: 1, color: pinnedPoint ? [255, 228, 158, 92] : [238, 209, 255, 76] });
+    const flare = new TVG!.Shape();
+    flare.moveTo(x - 16, y); flare.lineTo(x + 16, y);
+    flare.moveTo(x, y - 16); flare.lineTo(x, y + 16);
+    flare.stroke({ width: 1, color: pinnedPoint ? [255, 229, 161, 58] : [241, 220, 255, 48], cap: TVG!.StrokeCap.Round });
     const center = new TVG!.Shape();
-    center.appendCircle(x, y, 3, 3);
-    center.fill(7, 17, 31, 255);
-    canvas!.add(outer).add(inner).add(center);
+    center.appendCircle(x, y, 3.6, 3.6);
+    center.fill(pinnedPoint ? 255 : 249, pinnedPoint ? 238 : 222, pinnedPoint ? 184 : 255, 220);
+    canvas!.add(glow).add(flare).add(ring).add(center);
   });
 }
 
-function addSelectedSegment(points: Point[], index: number, segments: SegmentMode[] = [], mode: CurveMode = curveMode, controls: Array<SegmentControl | undefined> = []): void {
+export function addLuminousPath(points: Point[], closed: boolean, mode: CurveMode, segments: SegmentMode[], controls: Array<SegmentControl | undefined>): void {
+  if (!TVG || !canvas) return;
+  const stroke = (width: number, color: [number, number, number, number]) => makePath(points, closed, mode, segments, controls).stroke({ width, color, cap: TVG!.StrokeCap.Round, join: TVG!.StrokeJoin.Round });
+  const outer = new TVG.Scene();
+  outer.add(stroke(30, [194, 148, 255, 120]));
+  outer.gaussianBlur(13, 0, 0, 92).blend(TVG.BlendMethod.Screen);
+  canvas.add(outer);
+  const inner = new TVG.Scene();
+  inner.add(stroke(12, [241, 202, 255, 165]));
+  inner.gaussianBlur(4, 0, 0, 96).blend(TVG.BlendMethod.Screen);
+  canvas.add(inner);
+  canvas.add(stroke(1.2, [255, 240, 253, 175]));
+}function addFailurePulse(candidate: Point[], target: Point[], progress: number): void {
+  if (!TVG || !canvas || candidate.length < 2) return;
+  const pulse = .35 + .65 * Math.abs(Math.sin(progress * Math.PI * 4));
+  for (let index = 0; index < candidate.length; index += 1) {
+    const start = candidate[index]; const end = candidate[(index + 1) % candidate.length]; const mid = { x: (start.x + end.x) * .5, y: (start.y + end.y) * .5 };
+    const mismatch = !target.length || Math.min(...target.map((point) => Math.hypot(point.x - mid.x, point.y - mid.y))) > .11;
+    if (!mismatch) continue;
+    const path = new TVG.Shape(); path.moveTo(start.x * canvasWidth, start.y * canvasHeight); path.lineTo(end.x * canvasWidth, end.y * canvasHeight); path.stroke({ width: 12, color: [222, 74, 153, Math.round(170 * pulse)], cap: TVG.StrokeCap.Round }); canvas.add(path);
+  }
+}function addSelectedSegment(points: Point[], index: number, segments: SegmentMode[] = [], mode: CurveMode = curveMode, controls: Array<SegmentControl | undefined> = []): void {
   if (!TVG || !canvas || points.length < 2 || index < 0) return;
   const start = points[index % points.length];
   const end = points[(index + 1) % points.length];
@@ -210,10 +253,41 @@ function addSelectedSegment(points: Point[], index: number, segments: SegmentMod
       end.x * canvasWidth, end.y * canvasHeight,
     );
   } else path.lineTo(end.x * canvasWidth, end.y * canvasHeight);
-  path.stroke({ width: 13, color: [255, 210, 82, 210], cap: TVG.StrokeCap.Round, join: TVG.StrokeJoin.Round });
+  path.stroke({ width: 5, color: [255, 224, 156, 82], cap: TVG.StrokeCap.Round, join: TVG.StrokeJoin.Round });
   canvas.add(path);
 }
-function dittoGlowGradient(points: Point[], opacity: number): InstanceType<TVGModule['RadialGradient']> {
+function dittoBodyGradient(points: Point[], opacity: number): InstanceType<TVGModule['RadialGradient']> {
+  const xs = points.map((point) => point.x * canvasWidth);
+  const ys = points.map((point) => point.y * canvasHeight);
+  const minX = Math.min(...xs); const maxX = Math.max(...xs);
+  const minY = Math.min(...ys); const maxY = Math.max(...ys);
+  const width = maxX - minX; const height = maxY - minY;
+  const fill = new TVG!.RadialGradient(minX + width * .32, minY + height * .24, Math.max(72, Math.max(width, height) * .86), minX + width * .20, minY + height * .12, 0);
+  fill.addStop(0, [235, 207, 255, opacity])
+    .addStop(.38, [202, 151, 239, opacity])
+    .addStop(.76, [170, 113, 220, Math.round(opacity * .96)])
+    .addStop(1, [128, 78, 184, Math.round(opacity * .92)]);
+  return fill;
+}
+function addDittoSurface(points: Point[]): void {
+  if (!TVG || !canvas || points.length < 3) return;
+  const xs = points.map((point) => point.x * canvasWidth);
+  const ys = points.map((point) => point.y * canvasHeight);
+  const minX = Math.min(...xs); const maxX = Math.max(...xs);
+  const minY = Math.min(...ys); const maxY = Math.max(...ys);
+  const width = maxX - minX; const height = maxY - minY;
+  const sheen = new TVG.Scene();
+  const highlight = new TVG.Shape();
+  highlight.appendCircle(minX + width * .31, minY + height * .25, Math.max(18, width * .19), Math.max(13, height * .12));
+  highlight.fill(255, 246, 255, 88);
+  const bloom = new TVG.Shape();
+  bloom.appendCircle(minX + width * .67, minY + height * .72, Math.max(24, width * .24), Math.max(18, height * .16));
+  bloom.fill(112, 67, 177, 52);
+  sheen.add(highlight).add(bloom);
+  sheen.clip(makePath(points, true));
+  sheen.gaussianBlur(Math.max(8, Math.min(width, height) * .055), 0, 0, 100);
+  canvas.add(sheen);
+}function dittoGlowGradient(points: Point[], opacity: number): InstanceType<TVGModule['RadialGradient']> {
   const xs = points.map((point) => point.x * canvasWidth);
   const ys = points.map((point) => point.y * canvasHeight);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
@@ -224,9 +298,9 @@ function dittoGlowGradient(points: Point[], opacity: number): InstanceType<TVGMo
   return fill;
 }
 
-function addTransformationAura(progress: number, path: Point[], mode: CurveMode = curveMode): void {
+function addTransformationAura(progress: number, path: Point[], mode: CurveMode = curveMode, theme?: string): void {
   if (!TVG || !canvas || path.length < 3) return;
-  const gradient = () => auraGradient(path, progress);
+  const gradient = () => auraGradient(path, progress, theme);
   const stroke = (width: number, fill: InstanceType<TVGModule['LinearGradient']>) => ({ width, gradient: fill, cap: TVG!.StrokeCap.Round, join: TVG!.StrokeJoin.Round });
 
   // CardEffect principle: every layer follows exactly one contour and shares one moving light direction.
@@ -254,7 +328,7 @@ function addTransformationAura(progress: number, path: Point[], mode: CurveMode 
   canvas.add(innerFade);
 }
 
-function auraGradient(path: Point[], progress: number): InstanceType<TVGModule['LinearGradient']> {
+function auraGradient(path: Point[], progress: number, theme?: string): InstanceType<TVGModule['LinearGradient']> {
   const xs = path.map((point) => point.x * canvasWidth);
   const ys = path.map((point) => point.y * canvasHeight);
   const cx = (Math.min(...xs) + Math.max(...xs)) * .5;
@@ -264,9 +338,10 @@ function auraGradient(path: Point[], progress: number): InstanceType<TVGModule['
   const dx = Math.cos(phase) * radius;
   const dy = Math.sin(phase * .83) * radius;
   const fill = new TVG!.LinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+  const accent: [number, number, number] = theme === 'pika' ? [255, 190, 28] : (theme === 'gorapa' || theme === 'kkobuk') ? [67, 184, 242] : [255, 189, 255];
   fill.addStop(0, [61, 20, 112, 64])
     .addStop(.28, [125, 52, 204, 150])
-    .addStop(.48, [255, 189, 255, 236])
+    .addStop(.48, [...accent, 236])
     .addStop(.61, [186, 77, 244, 182])
     .addStop(1, [68, 24, 123, 62])
     .build();
@@ -327,34 +402,6 @@ function interpolatePath(source: Point[], target: Point[], progress: number, cou
   return a.map((point, index) => ({ x: point.x + (target[index].x - point.x) * progress, y: point.y + (target[index].y - point.y) * progress }));
 }
 function smoothStep(value: number): number { const clamped = Math.max(0, Math.min(1, value)); return clamped * clamped * (3 - 2 * clamped); }
-function addSuccessEffect(): void {
-  if (!TVG || !canvas) return;
-  const centerX = canvasWidth / 2;
-  const centerY = canvasHeight / 2;
-  const radius = Math.min(canvasWidth, canvasHeight) * .31;
-  const colors: Array<[number, number, number, number]> = [[255, 210, 82, 230], [194, 154, 238, 235], [255, 126, 174, 225], [133, 224, 255, 225]];
-  for (let index = 0; index < 12; index += 1) {
-    const angle = -Math.PI / 2 + index * Math.PI * 2 / 12;
-    const distance = radius * (.88 + (index % 2) * .18);
-    const x = centerX + Math.cos(angle) * distance;
-    const y = centerY + Math.sin(angle) * distance;
-    const sparkle = new TVG.Shape();
-    addStar(sparkle, x, y, 18 + (index % 3) * 5, 7 + (index % 2) * 2);
-    sparkle.fill(...colors[index % colors.length]);
-    canvas.add(sparkle);
-  }
-
-}
-function addStar(shape: InstanceType<TVGModule['Shape']>, x: number, y: number, outer: number, inner: number): void {
-  for (let point = 0; point < 10; point += 1) {
-    const angle = -Math.PI / 2 + point * Math.PI / 5;
-    const radius = point % 2 === 0 ? outer : inner;
-    const px = x + Math.cos(angle) * radius;
-    const py = y + Math.sin(angle) * radius;
-    if (point === 0) shape.moveTo(px, py); else shape.lineTo(px, py);
-  }
-  shape.close();
-}
 function addFace(points: Point[], opacity = 255): void {
   if (!TVG || !canvas) return;
   const xs = points.map((point) => point.x * canvasWidth);

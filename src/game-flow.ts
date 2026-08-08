@@ -1,5 +1,5 @@
 import { FaceLandmarker, FilesetResolver, HandLandmarker, PoseLandmarker, type FaceLandmarkerResult, type HandLandmarkerResult, type NormalizedLandmark, type PoseLandmarkerResult } from '@mediapipe/tasks-vision';
-import { initializeThorVGScene, playTransformationEffect, renderThorVGFrame, resizeThorVGScene, setThorVGCurveMode } from './thorvg-scene';
+import { initializeThorVGScene, playFailureEffect, playTransformationEffect, renderThorVGFrame, resizeThorVGScene, setThorVGCurveMode } from './thorvg-scene';
 import { loadPngTarget, type PreviewBox } from './png-target';
 import { defaultGameResource, gameResources, type GameResource } from './game-resources';
 import { awardLesson, createSchoolHome, getSchoolPoints, spendSchoolPoints } from './school-home';
@@ -105,6 +105,7 @@ let editEndsAt = 0;
 let lastVideoTime = -1;
 let raf = 0;
 let timer = 0;
+let geometryAnimationRaf = 0;
 let dragging = -1;
 let tool: 'move' | 'delete' | 'add' | 'curve' | 'patch' | 'corner' | 'pin' | 'magnet' | 'mirror' = 'move';
 let editCurveMode: 'line' | 'smooth' = 'line';
@@ -312,8 +313,8 @@ function finishEdit(): void {
     segmentModes,
     segmentControls,
   };
-  if (success) playTransformationEffect(resultFrame);
-  else renderThorVGFrame(resultFrame);
+  if (success) playTransformationEffect({ ...resultFrame, auraTheme: selectedResource.id });
+  else playFailureEffect({ ...resultFrame, auraTheme: selectedResource.id });
   updatePhaseTrack();
 }
 
@@ -378,7 +379,7 @@ function pointerDown(event: PointerEvent): void {
   if (tool === 'magnet' && anchorHit) {
     if (pinnedPoints.has(anchor)) { setText('status-copy', '핀 고정점은 윤곽 자석으로 이동할 수 없어요.'); }
     else if (usePointItem(10, '윤곽 자석')) {
-      points[anchor] = nearestTargetPoint(points[anchor]);
+      animateAnchorTo(anchor, nearestTargetPoint(points[anchor]));
       setText('status-copy', '윤곽 자석 · 10 TP 사용');
     }
     updateEditScene(); return;
@@ -463,7 +464,20 @@ function interpolateAllSegments(): void {
   setText('status-copy', '각 선분의 1/2 지점에 anchor를 추가했어요. 점 수가 2배가 됐어요.');
 }
 
-function nearestTargetPoint(point: Point): Point { return nearestTargetProjection(point)?.point ?? point; }
+function animateAnchorTo(index: number, destination: Point, duration = 340): void {
+  if (geometryAnimationRaf) cancelAnimationFrame(geometryAnimationRaf);
+  const source = copyPoint(points[index]);
+  const startedAt = performance.now();
+  const tick = (now: number): void => {
+    const ratio = Math.max(0, Math.min(1, (now - startedAt) / duration));
+    const eased = ratio * ratio * (3 - 2 * ratio);
+    points[index] = { x: source.x + (destination.x - source.x) * eased, y: source.y + (destination.y - source.y) * eased };
+    updateEditScene();
+    if (ratio < 1 && phase === 'edit') geometryAnimationRaf = requestAnimationFrame(tick);
+    else geometryAnimationRaf = 0;
+  };
+  geometryAnimationRaf = requestAnimationFrame(tick);
+}function nearestTargetPoint(point: Point): Point { return nearestTargetProjection(point)?.point ?? point; }
 
 function nearestTargetProjection(point: Point): TargetProjection | undefined {
   if (target.length < 2) return undefined;
@@ -555,15 +569,19 @@ function toolHelp(next: typeof tool): string {
   return help[next];
 }
 
+function currentEditFrame(showPreview = false) {
+  return { candidate: points, target, targetKind: 'pikachu' as const, closed: true, previewBox, showTargetPreview: showPreview, previewUrl: selectedResource.url, curveMode: editCurveMode, segmentModes, segmentControls, selectedSegment, pinnedPoints: [...pinnedPoints], auraTheme: selectedResource.id };
+}
 function updateEditScene(): void {
   setText('point-count', String(points.length));
   const score = compareShapes(points, target, segmentModes, segmentControls, editCurveMode);
   setText('live-score', `${Math.round(score)}%`);
-  renderThorVGFrame({ candidate: points, target, targetKind: 'pikachu', closed: true, previewBox, showTargetPreview: false, previewUrl: selectedResource.url, curveMode: editCurveMode, segmentModes, segmentControls, selectedSegment, pinnedPoints: [...pinnedPoints] });
+  renderThorVGFrame(currentEditFrame());
 }
 function drawScene(showPreview: boolean): void {
-  renderThorVGFrame({ candidate: points, target, targetKind: 'pikachu', closed: true, previewBox, showTargetPreview: showPreview, previewUrl: selectedResource.url, curveMode: editCurveMode, segmentModes, segmentControls, selectedSegment, pinnedPoints: [...pinnedPoints] });
-}function showSchoolHome(): void {
+  renderThorVGFrame(currentEditFrame(showPreview));
+}
+function showSchoolHome(): void {
   schoolHome.hidden = false;
   schoolHome.classList.add('school-home-entering');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
