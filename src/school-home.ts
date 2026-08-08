@@ -38,6 +38,11 @@ export function createSchoolHome(resources: GameResource[], onOpenLesson: (resou
       if (resource) onOpenLesson(resource);
     });
   });
+  const tutorialLink = document.createElement('a');
+  tutorialLink.className = 'school-tutorial-link';
+  tutorialLink.href = './tutorial.html';
+  tutorialLink.textContent = '튜토리얼';
+  home.querySelector('.student-stats')?.prepend(tutorialLink);
   completedLessonIds().forEach((id) => revealLessonCard(home, id, resources));
   refreshPoints(home);
   return home;

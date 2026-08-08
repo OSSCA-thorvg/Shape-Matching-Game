@@ -58,3 +58,4 @@
 .school-teacher { right:6%; bottom:0; width:min(300px,32%); max-height:260px; }
 @media(max-width:950px){.school-teacher{right:3%;width:34%;max-height:250px}}
 @media(max-width:620px){.school-teacher{right:-6%;bottom:0;width:47%;max-height:230px}}
+.school-tutorial-link { display:inline-flex; align-items:center; justify-content:center; min-width:74px; padding:10px 13px; color:#fff8ff; border:1px solid rgba(81,55,114,.4); border-radius:12px; background:linear-gradient(135deg,#634383,#9a6bc4); box-shadow:0 7px 14px rgba(69,45,94,.17); font-size:12px; font-weight:900; text-decoration:none; white-space:nowrap; }

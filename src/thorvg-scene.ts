@@ -79,10 +79,9 @@ export function renderThorVGFrame(frame: ThorVGFrame): void {
   renderFrame(frame);
 }
 
-export function playTransformationEffect(frame: ThorVGFrame): void {
+export function playTransformationEffect(frame: ThorVGFrame, duration = 16500): void {
   if (transformationRaf) cancelAnimationFrame(transformationRaf);
   const startedAt = performance.now();
-  const duration = 16500; // Debug slow-motion: inspect every transformation layer.
   const morphSource = sampleFramePath(frame.candidate, frame.segmentModes, frame.segmentControls, frame.curveMode, 96);
   const alignedTarget = frame.morphTarget?.length && morphSource.length >= 3 ? alignClosedPath(morphSource, frame.morphTarget, 96) : undefined;
   const tick = (now: number): void => {

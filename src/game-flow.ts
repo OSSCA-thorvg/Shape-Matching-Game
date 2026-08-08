@@ -93,7 +93,9 @@ let inputMode: InputMode = 'full';
 let stream: MediaStream | undefined;
 let selectedResource: GameResource = defaultGameResource;
 let target: Point[] = [];
+let rawTarget: Point[] = [];
 let previewBox: PreviewBox | undefined;
+let rawPreviewBox: PreviewBox | undefined;
 let phase: Phase = 'ready';
 let points: Point[] = [];
 let capturedPoints: Point[] = [];
@@ -122,8 +124,9 @@ async function initialize(): Promise<void> {
   try {
     const [visionFileset, loadedTarget] = await Promise.all([FilesetResolver.forVisionTasks(WASM_URL), loadPngTarget(selectedResource.url)]);
     fileset = visionFileset;
-    target = loadedTarget.points;
-    previewBox = loadedTarget.previewBox;
+    rawTarget = loadedTarget.points;
+    rawPreviewBox = loadedTarget.previewBox;
+    layoutTargetForStage();
     landmarker = await PoseLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: MODEL_URL, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 1,
       minPoseDetectionConfidence: .45, minPosePresenceConfidence: .45, minTrackingConfidence: .45,
@@ -188,7 +191,7 @@ async function startCapture(): Promise<void> {
     captureEndsAt = performance.now() + CAPTURE_SECONDS * 1000;
     startButton.hidden = true; retryButton.hidden = true; finishButton.hidden = true;
     get('edit-toolbar').hidden = true; get('result-card').hidden = true; get('capture-guide').hidden = false;
-    setText('phase-label', 'CAPTURE'); setText('phase-title', '피카츄 실루엣에 맞춰 포즈를 잡으세요');
+    setText('phase-label', 'CAPTURE'); setText('phase-title', selectedResource.label + ' 실루엣에 맞춰 포즈를 잡으세요');
     setText('status-copy', '?吏곸엫怨?媛?쒖꽦??鍮꾧탳??5珥?以?媛???덉젙?곸씤 ?쒓컙???먮룞 ?좏깮?⑸땲??');
     updatePhaseTrack();
     cancelAnimationFrame(raf); loop();
@@ -593,8 +596,9 @@ async function selectResource(resource: GameResource): Promise<void> {
   try {
     const loaded = await loadPngTarget(resource.url);
     selectedResource = resource;
-    target = loaded.points;
-    previewBox = loaded.previewBox;
+    rawTarget = loaded.points;
+    rawPreviewBox = loaded.previewBox;
+    layoutTargetForStage();
     recommendedAnchors = loaded.recommendedAnchors; cornerAnchors = loaded.cornerAnchors;
     setText('recommended-points', String(recommendedAnchors));
     setText('anchor-help', '추천 ' + recommendedAnchors + '개 · 눈에 띄는 꺾임 ' + cornerAnchors + '개. 현재 점을 추가/삭제하며 맞춰보세요.');
@@ -611,12 +615,40 @@ async function selectResource(resource: GameResource): Promise<void> {
     refreshLessonPoints();
   }
 }
+function layoutTargetForStage(): void {
+  if (rawTarget.length < 3) return;
+  const rect = stage.getBoundingClientRect();
+  const stageAspect = (rect.width && rect.height) ? rect.width / rect.height : 16 / 9;
+  const sourceAspect = 16 / 9;
+  const bounds = rawTarget.reduce((box, point) => ({ minX: Math.min(box.minX, point.x), maxX: Math.max(box.maxX, point.x), minY: Math.min(box.minY, point.y), maxY: Math.max(box.maxY, point.y) }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
+  const rawWidth = Math.max(.0001, bounds.maxX - bounds.minX);
+  const rawHeight = Math.max(.0001, bounds.maxY - bounds.minY);
+  // Keep the source silhouette's physical aspect ratio while fitting it into a generous safe frame.
+  const shapeAspect = rawWidth * sourceAspect / rawHeight;
+  const maxWidth = .76;
+  const maxHeight = .72;
+  const height = Math.min(maxHeight, maxWidth * stageAspect / shapeAspect);
+  const width = height * shapeAspect / stageAspect;
+  const centerX = (bounds.minX + bounds.maxX) * .5;
+  const centerY = (bounds.minY + bounds.maxY) * .5;
+  const scaleX = width / rawWidth;
+  const scaleY = height / rawHeight;
+  const transform = (point: Point): Point => ({ x: .5 + (point.x - centerX) * scaleX, y: .5 + (point.y - centerY) * scaleY });
+  target = rawTarget.map(transform);
+  if (rawPreviewBox) {
+    const topLeft = transform({ x: rawPreviewBox.x, y: rawPreviewBox.y });
+    previewBox = { x: topLeft.x, y: topLeft.y, width: rawPreviewBox.width * scaleX, height: rawPreviewBox.height * scaleY };
+  }
+}
 function resizeScene(): void {
   // ThorVG draws in the displayed stage coordinate system, not the camera's raw orientation.
   const rect = stage.getBoundingClientRect();
   const width = Math.max(1, Math.round(rect.width || 1280));
   const height = Math.max(1, Math.round(rect.height || 720));
+  layoutTargetForStage();
   resizeThorVGScene(width, height);
+  if (phase === 'edit') updateEditScene();
+  else if (phase === 'ready' || phase === 'result') drawScene(phase === 'result');
 }
 async function ensureInputModel(): Promise<void> {
   startButton.disabled = true; startButton.textContent = '연습 시작';

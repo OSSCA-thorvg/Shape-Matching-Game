@@ -100,4 +100,4 @@
 .edit-toolbar button[data-cost]::after { content:' · ' attr(data-cost) ' TP'; color:#ffe07d; font-size:9px; font-weight:850; }
 .game-hero nav .nav-disabled { opacity:.42; cursor:not-allowed; background:rgba(8,21,34,.7); }
 
-@media(max-width:560px){.game-stage{aspect-ratio:4/5;}}
+@media(max-width:560px){.game-stage{aspect-ratio:3/4;}}
