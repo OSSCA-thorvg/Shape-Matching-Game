@@ -5,6 +5,7 @@ import { defaultGameResource, gameResources, type GameResource } from './game-re
 import { awardLesson, createSchoolHome, getSchoolPoints, spendSchoolPoints } from './school-home';
 import { createSchoolLanding } from './school-landing';
 import schoolBackgroundUrl from '../resources/school-background.png?url';
+import backgroundMusicUrl from '../resources/pokemon-center-bgm-2m19s.mp3?url';
 import './style.css';
 import './game-flow.css';
 
@@ -66,6 +67,27 @@ app.innerHTML = `
 
 const schoolLanding = createSchoolLanding(showSchoolHome);
 const schoolHome = createSchoolHome(gameResources, (resource) => { void openLesson(resource); });
+const backgroundMusic = new Audio(backgroundMusicUrl);
+const musicButton = document.createElement('button');
+let musicEnabled = localStorage.getItem('ditto-academy-bgm') !== 'off';
+backgroundMusic.loop = true;
+backgroundMusic.preload = 'auto';
+backgroundMusic.volume = .25;
+musicButton.type = 'button';
+musicButton.className = 'music-toggle';
+musicButton.setAttribute('aria-label', '배경 음악 켜기 또는 끄기');
+musicButton.setAttribute('aria-pressed', 'false');
+musicButton.addEventListener('click', () => {
+  musicEnabled = backgroundMusic.paused;
+  localStorage.setItem('ditto-academy-bgm', musicEnabled ? 'on' : 'off');
+  if (musicEnabled) void playBackgroundMusic();
+  else backgroundMusic.pause();
+  syncMusicButton();
+});
+backgroundMusic.addEventListener('play', syncMusicButton);
+backgroundMusic.addEventListener('pause', syncMusicButton);
+document.body.append(musicButton);
+syncMusicButton();
 const lessonView = document.createElement('section');
 lessonView.id = 'lesson-view';
 lessonView.style.setProperty('--school-background', `url(${schoolBackgroundUrl})`);
@@ -582,6 +604,7 @@ function drawScene(showPreview: boolean): void {
   renderThorVGFrame(currentEditFrame(showPreview));
 }
 function showSchoolHome(): void {
+  if (musicEnabled) void playBackgroundMusic();
   schoolHome.hidden = false;
   schoolHome.classList.add('school-home-entering');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -595,6 +618,22 @@ function showSchoolHome(): void {
     }, reducedMotion ? 0 : 250);
   }, reducedMotion ? 0 : 520);
 }
+async function playBackgroundMusic(): Promise<void> {
+  try {
+    await backgroundMusic.play();
+  } catch {
+    musicEnabled = false;
+  }
+  syncMusicButton();
+}
+
+function syncMusicButton(): void {
+  const playing = !backgroundMusic.paused;
+  musicButton.textContent = playing ? '♫ BGM 켜짐' : '♩ BGM 꺼짐';
+  musicButton.classList.toggle('is-playing', playing);
+  musicButton.setAttribute('aria-pressed', String(playing));
+}
+
 async function openLesson(resource: GameResource): Promise<void> {
   if (!schoolReady) return;
   await selectResource(resource);

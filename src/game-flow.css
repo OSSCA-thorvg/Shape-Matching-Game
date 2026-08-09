@@ -101,3 +101,8 @@
 .game-hero nav .nav-disabled { opacity:.42; cursor:not-allowed; background:rgba(8,21,34,.7); }
 
 @media(max-width:560px){.game-stage{aspect-ratio:3/4;}}
+
+.music-toggle { position:fixed; top:16px; right:16px; z-index:50; min-width:104px; padding:10px 13px; color:#68468b; border:1px solid rgba(104,70,139,.3); border-radius:999px; background:rgba(255,255,255,.8); box-shadow:0 8px 24px rgba(50,31,70,.16); backdrop-filter:blur(8px); cursor:pointer; font-size:11px; font-weight:900; transition:transform .15s ease,background .15s ease; }
+.music-toggle:hover { transform:translateY(-2px); }
+.music-toggle.is-playing { color:#fff; border-color:#76549e; background:rgba(118,84,158,.92); }
+@media(max-width:560px){.music-toggle{top:10px;right:10px;min-width:94px;padding:8px 10px;font-size:10px}}
