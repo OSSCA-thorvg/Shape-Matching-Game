@@ -28,3 +28,8 @@ npm run build
 ```
 
 빌드 결과물은 `dist/`에 생성됩니다. GitHub Pages 배포에서는 이 폴더를 정적 사이트 산출물로 업로드합니다.
+
+## 프로젝트 상세
+- [ThorVG 해커톤 발표 자료 다운로드](./thorvg_hakathon_presentation.pptx)
+
+  
